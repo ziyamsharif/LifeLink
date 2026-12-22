@@ -667,9 +667,28 @@ public class DashboardFrame extends JFrame {
         } else {
             List<Object[]> rows = new ArrayList<>();
             for (DonationDrive d : list) {
-                rows.add(new Object[]{d.getId(), d.getTitle(), d.getOrganizer(), d.getDate(), d.getLocation(), d.getCapacity()});
+                int regCount = Database.countDriveRegistrations(d.getId());
+                rows.add(new Object[]{d.getId(), d.getTitle(), d.getOrganizer(), d.getDate(),
+                        d.getLocation(), regCount + " / " + d.getCapacity()});
             }
-            p.add(styledTableScroll(new String[]{"ID", "Title", "Organizer", "Date", "Location", "Capacity"}, rows));
+            JTable table = tableComponent(new String[]{"ID", "Title", "Organizer", "Date", "Location", "Registrations"}, rows);
+            JScrollPane scroll = new JScrollPane(table);
+            scroll.setBorder(new LineBorder(LINE, 1, true));
+            scroll.getViewport().setBackground(WHITE);
+            p.add(scroll);
+            p.add(Box.createVerticalStrut(12));
+
+            if (user instanceof NormalUser) {
+                JButton regBtn = button("Register for Selected Drive", true);
+                regBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
+                regBtn.addActionListener(e -> registerForSelectedDrive(table, list));
+                p.add(regBtn);
+            } else if (orgOwner) {
+                JButton manageBtn = button("Manage Registrations / Attendance", false);
+                manageBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
+                manageBtn.addActionListener(e -> manageDriveRegistrations(table, list));
+                p.add(manageBtn);
+            }
         }
 
         if (!orgOwner) {
@@ -680,6 +699,179 @@ public class DashboardFrame extends JFrame {
             }
         }
         page("Donation Drives", p);
+    }
+
+    private void registerForSelectedDrive(JTable table, List<DonationDrive> list) {
+        if (!(user instanceof NormalUser donor)) {
+            return;
+        }
+        if (!requireVerified()) {
+            return;
+        }
+        int row = table.getSelectedRow();
+        if (row < 0) {
+            info("Select a donation drive from the table first.");
+            return;
+        }
+        int driveId = Integer.parseInt(table.getValueAt(row, 0).toString());
+        DonationDrive selected = null;
+        for (DonationDrive d : list) {
+            if (d.getId() == driveId) {
+                selected = d;
+                break;
+            }
+        }
+        if (selected == null) {
+            error("Selected drive not found.");
+            return;
+        }
+        try {
+            if (LocalDate.parse(selected.getDate()).isBefore(LocalDate.now())) {
+                error("Registration for this past drive is closed.");
+                return;
+            }
+            if (Database.isRegisteredForDrive(driveId, donor.getEmail())) {
+                error("You are already registered for \"" + selected.getTitle() + "\".");
+                return;
+            }
+            int currentCount = Database.countDriveRegistrations(driveId);
+            if (currentCount >= selected.getCapacity()) {
+                error("This drive has reached its capacity (" + selected.getCapacity() + ").");
+                return;
+            }
+            Database.registerForDrive(driveId, donor);
+            if (selected.getOrganizerEmail() != null && !selected.getOrganizerEmail().isBlank()) {
+                User organizer = AppContext.USERS.findByEmail(selected.getOrganizerEmail());
+                if (organizer != null) {
+                    AppContext.NOTIFICATIONS.sendNotification(organizer, driveId,
+                            donor.getName() + " (" + donor.getBloodGroup() + ") registered for drive \"" + selected.getTitle() + "\".",
+                            "INFO");
+                }
+            }
+            info("You are registered for \"" + selected.getTitle() + "\" on " + selected.getDate() + ".");
+            drives();
+        } catch (Exception ex) {
+            error("Could not complete drive registration: " + ex.getMessage());
+        }
+    }
+
+    private void manageDriveRegistrations(JTable table, List<DonationDrive> list) {
+        if (!(user instanceof BloodBank || user instanceof Organization)) {
+            error("Access denied: Blood Bank or Organization privileges required.");
+            return;
+        }
+        int row = table.getSelectedRow();
+        if (row < 0) {
+            info("Select one of your donation drives from the table first.");
+            return;
+        }
+        int driveId = Integer.parseInt(table.getValueAt(row, 0).toString());
+        DonationDrive selected = null;
+        for (DonationDrive d : list) {
+            if (d.getId() == driveId) {
+                selected = d;
+                break;
+            }
+        }
+        if (selected == null || !user.getEmail().equalsIgnoreCase(selected.getOrganizerEmail())) {
+            error("Access denied: You can only manage registrations for your own drives.");
+            return;
+        }
+
+        List<Object[]> regs = Database.getDriveRegistrations(driveId);
+        if (regs.isEmpty()) {
+            info("No participants have registered for \"" + selected.getTitle() + "\" yet.");
+            return;
+        }
+
+        String[] cols = {"Reg ID", "Name", "Email", "Phone", "Blood Group", "Status", "Registered At"};
+        JTable regTable = tableComponent(cols, regs);
+        JScrollPane scroll = new JScrollPane(regTable);
+        scroll.setPreferredSize(new Dimension(720, 320));
+        scroll.setBorder(new LineBorder(LINE, 1, true));
+        scroll.getViewport().setBackground(WHITE);
+
+        JDialog dialog = new JDialog(this, "Drive Registrations", true);
+        dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
+        dialog.setLayout(new BorderLayout());
+
+        JPanel header = new JPanel();
+        header.setBackground(NAVY);
+        header.setBorder(new EmptyBorder(16, 22, 16, 22));
+        header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
+        JLabel titleLbl = new JLabel(selected.getTitle() + " — Registrations (" + regs.size() + " / " + selected.getCapacity() + ")");
+        titleLbl.setFont(new Font("Segoe UI", Font.BOLD, 17));
+        titleLbl.setForeground(WHITE);
+        header.add(titleLbl);
+        JLabel subLbl = new JLabel(selected.getDate() + "  |  " + selected.getLocation());
+        subLbl.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        subLbl.setForeground(new Color(185, 198, 218));
+        subLbl.setBorder(new EmptyBorder(4, 0, 0, 0));
+        header.add(subLbl);
+        dialog.add(header, BorderLayout.NORTH);
+
+        JPanel bodyWrap = new JPanel(new BorderLayout());
+        bodyWrap.setBackground(WHITE);
+        bodyWrap.setBorder(new EmptyBorder(18, 22, 18, 22));
+        bodyWrap.add(scroll, BorderLayout.CENTER);
+        dialog.add(bodyWrap, BorderLayout.CENTER);
+
+        JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 12));
+        footer.setBackground(BG);
+        footer.setBorder(new CompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, LINE), new EmptyBorder(0, 14, 0, 14)));
+        JButton notifyBtn = button("Notify All Registrants", false);
+        JButton attendBtn = button("Mark Selected Attended", true);
+        JButton closeBtn = button("Close", false);
+
+        attendBtn.addActionListener(e -> {
+            int r = regTable.getSelectedRow();
+            if (r < 0) {
+                info("Select a participant row first.");
+                return;
+            }
+            int regId = Integer.parseInt(regTable.getValueAt(r, 0).toString());
+            Database.updateDriveRegistrationStatus(regId, "ATTENDED");
+            regTable.setValueAt("ATTENDED", r, 5);
+            info("Attendance marked as ATTENDED for registration #" + regId + ".");
+        });
+
+        final DonationDrive targetDrive = selected;
+        notifyBtn.addActionListener(e -> {
+            JTextField msgField = field("");
+            JPanel msgForm = formPanel();
+            addFormRow(msgForm, formGbc(), 0, "Message to all registered participants", msgField);
+            showFormDialog("Notify Registrants", "Send an update to everyone registered for \"" + targetDrive.getTitle() + "\".", msgForm, "Send Notification", () -> {
+                String msg = msgField.getText().trim();
+                if (msg.isBlank()) {
+                    error("Message cannot be empty.");
+                    return false;
+                }
+                int sent = 0;
+                for (Object[] rec : regs) {
+                    String recEmail = String.valueOf(rec[2]);
+                    User recipient = AppContext.USERS.findByEmail(recEmail);
+                    if (recipient != null) {
+                        AppContext.NOTIFICATIONS.sendNotification(recipient, driveId,
+                                "[" + targetDrive.getTitle() + "] " + msg, "INFO");
+                        sent++;
+                    }
+                }
+                info("Notification sent to " + sent + " registered participant(s).");
+                return true;
+            });
+        });
+
+        closeBtn.addActionListener(e -> dialog.dispose());
+        footer.add(notifyBtn);
+        footer.add(attendBtn);
+        footer.add(closeBtn);
+        dialog.add(footer, BorderLayout.SOUTH);
+
+        dialog.getRootPane().registerKeyboardAction(e -> dialog.dispose(),
+                KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        dialog.pack();
+        dialog.setLocationRelativeTo(this);
+        dialog.setVisible(true);
     }
 
     private void addDrive() {

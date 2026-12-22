@@ -152,6 +152,20 @@ public class Database {
                 );
             }
 
+            if (!tableExists(c, "drive_registrations")) {
+                s.executeUpdate(
+                        "CREATE TABLE drive_registrations (" +
+                        "id INTEGER PRIMARY KEY, " +
+                        "drive_id INTEGER, " +
+                        "user_email VARCHAR(255), " +
+                        "user_name VARCHAR(255), " +
+                        "user_phone VARCHAR(50), " +
+                        "blood_group VARCHAR(20), " +
+                        "reg_status VARCHAR(50), " +
+                        "registered_at VARCHAR(50))"
+                );
+            }
+
             seedDefaultData(c, s);
         } catch (SQLException e) {
             System.out.println("MS Access JDBC unavailable: " + e.getMessage());
@@ -631,5 +645,88 @@ public class Database {
             System.out.println("MS Access drive read error: " + e.getMessage());
         }
         return result;
+    }
+
+    // ---- Drive Registrations ----
+    public static int countDriveRegistrations(int driveId) {
+        String sql = "SELECT COUNT(*) FROM drive_registrations WHERE drive_id=?";
+        try (Connection c = connect(); PreparedStatement p = c.prepareStatement(sql)) {
+            p.setInt(1, driveId);
+            try (ResultSet rs = p.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
+        } catch (SQLException e) {
+            System.out.println("MS Access drive count error: " + e.getMessage());
+            return 0;
+        }
+    }
+
+    public static boolean isRegisteredForDrive(int driveId, String userEmail) {
+        String sql = "SELECT COUNT(*) FROM drive_registrations WHERE drive_id=? AND user_email=?";
+        try (Connection c = connect(); PreparedStatement p = c.prepareStatement(sql)) {
+            p.setInt(1, driveId);
+            p.setString(2, userEmail);
+            try (ResultSet rs = p.executeQuery()) {
+                return rs.next() && rs.getInt(1) > 0;
+            }
+        } catch (SQLException e) {
+            return false;
+        }
+    }
+
+    public static void registerForDrive(int driveId, NormalUser donor) throws SQLException {
+        try (Connection c = connect()) {
+            int nextId = 1;
+            try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT MAX(id) FROM drive_registrations")) {
+                if (rs.next()) nextId = rs.getInt(1) + 1;
+            }
+            String sql = "INSERT INTO drive_registrations (id, drive_id, user_email, user_name, user_phone, blood_group, reg_status, registered_at) VALUES (?,?,?,?,?,?,?,?)";
+            try (PreparedStatement p = c.prepareStatement(sql)) {
+                p.setInt(1, nextId);
+                p.setInt(2, driveId);
+                p.setString(3, donor.getEmail());
+                p.setString(4, donor.getName());
+                p.setString(5, donor.getPhone());
+                p.setString(6, donor.getBloodGroup());
+                p.setString(7, "REGISTERED");
+                p.setString(8, java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")));
+                p.executeUpdate();
+            }
+        }
+    }
+
+    public static List<Object[]> getDriveRegistrations(int driveId) {
+        List<Object[]> list = new ArrayList<>();
+        String sql = "SELECT id, user_name, user_email, user_phone, blood_group, reg_status, registered_at FROM drive_registrations WHERE drive_id=? ORDER BY id";
+        try (Connection c = connect(); PreparedStatement p = c.prepareStatement(sql)) {
+            p.setInt(1, driveId);
+            try (ResultSet rs = p.executeQuery()) {
+                while (rs.next()) {
+                    list.add(new Object[]{
+                            rs.getInt("id"),
+                            rs.getString("user_name"),
+                            rs.getString("user_email"),
+                            rs.getString("user_phone"),
+                            rs.getString("blood_group"),
+                            rs.getString("reg_status"),
+                            rs.getString("registered_at")
+                    });
+                }
+            }
+        } catch (SQLException e) {
+            System.out.println("MS Access drive registration read error: " + e.getMessage());
+        }
+        return list;
+    }
+
+    public static void updateDriveRegistrationStatus(int registrationId, String status) {
+        String sql = "UPDATE drive_registrations SET reg_status=? WHERE id=?";
+        try (Connection c = connect(); PreparedStatement p = c.prepareStatement(sql)) {
+            p.setString(1, status);
+            p.setInt(2, registrationId);
+            p.executeUpdate();
+        } catch (SQLException e) {
+            System.out.println("MS Access drive registration update error: " + e.getMessage());
+        }
     }
 }
