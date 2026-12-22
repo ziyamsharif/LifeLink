@@ -15,17 +15,7 @@ public class RequestService {
     private final List<BloodRequest> requests = new ArrayList<>();
 
     public RequestService() {
-        List<BloodRequest> loaded = Database.getRequests();
-        if (!loaded.isEmpty()) {
-            requests.addAll(loaded);
-            return;
-        }
-        requests.add(new BloodRequest(
-                1, "Emergency Family", "O+", 3, "CRITICAL",
-                "Latifabad, Hyderabad", new Location("Latifabad, Hyderabad", 25.3679, 68.3526), 15.0));
-        requests.add(new BloodRequest(
-                2, "City Hospital", "A+", 2, "HIGH",
-                "Saddar, Hyderabad", new Location("Saddar, Hyderabad", 25.3969, 68.3688), 10.0));
+        requests.addAll(Database.getRequests());
     }
 
     public void addRequest(BloodRequest r) {

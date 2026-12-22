@@ -264,9 +264,17 @@ public class DashboardFrame extends JFrame {
         String unitLabel = (user instanceof BloodBank) ? "Your blood units" : "Available blood units";
         String unitDesc = (user instanceof BloodBank) ? "Units owned by your blood bank" : "Screened & non-expired stock";
 
+        int driveCount = (user instanceof BloodBank || user instanceof Organization)
+                ? drives.getByOrganizerEmail(user.getEmail()).size()
+                : drives.getAll().size();
+        String driveLabel = (user instanceof BloodBank || user instanceof Organization)
+                ? "Your donation drives" : "Donation drives";
+        String driveDesc = (user instanceof BloodBank || user instanceof Organization)
+                ? "Drives organized by your account" : "Scheduled community drives";
+
         cards.add(stat("Active blood requests", requests.getPrioritizedRequests().size(), "Prioritized requests in system"));
         cards.add(stat(unitLabel, unitCount, unitDesc));
-        cards.add(stat("Donation drives", drives.getAll().size(), "Scheduled community drives"));
+        cards.add(stat(driveLabel, driveCount, driveDesc));
         p.add(cards);
         p.add(Box.createVerticalStrut(20));
 
@@ -636,24 +644,38 @@ public class DashboardFrame extends JFrame {
     }
 
     private void drives() {
+        boolean orgOwner = (user instanceof BloodBank || user instanceof Organization);
+        List<DonationDrive> list = orgOwner ? drives.getByOrganizerEmail(user.getEmail()) : drives.getAll();
         JPanel p = vertical();
-        if (user instanceof BloodBank || user instanceof Organization) {
-            p.add(toolbar("Community Donation Drives", "Add Drive", this::addDrive));
+        if (orgOwner) {
+            p.add(toolbar("Your Donation Drives (" + list.size() + ")", "Add Drive", this::addDrive));
         } else {
             p.add(label("Upcoming & Scheduled Donation Drives", 15, NAVY, true));
         }
         p.add(Box.createVerticalStrut(8));
 
-        List<Object[]> rows = new ArrayList<>();
-        for (DonationDrive d : drives.getAll()) {
-            rows.add(new Object[]{d.getId(), d.getTitle(), d.getOrganizer(), d.getDate(), d.getLocation(), d.getCapacity()});
+        if (list.isEmpty()) {
+            JPanel empty = card();
+            empty.setLayout(new BoxLayout(empty, BoxLayout.Y_AXIS));
+            empty.add(label("No donation drives scheduled yet", 16, NAVY, true));
+            empty.add(Box.createVerticalStrut(6));
+            empty.add(label(orgOwner ? "Click 'Add Drive' above to schedule a drive for your organization."
+                    : "No community donation drives are currently scheduled.", 13, MUTED, false));
+            p.add(empty);
+        } else {
+            List<Object[]> rows = new ArrayList<>();
+            for (DonationDrive d : list) {
+                rows.add(new Object[]{d.getId(), d.getTitle(), d.getOrganizer(), d.getDate(), d.getLocation(), d.getCapacity()});
+            }
+            p.add(styledTableScroll(new String[]{"ID", "Title", "Organizer", "Date", "Location", "Capacity"}, rows));
         }
-        p.add(styledTableScroll(new String[]{"ID", "Title", "Organizer", "Date", "Location", "Capacity"}, rows));
 
-        DonationDrive first = drives.findDriveRecursive(1);
-        if (first != null) {
-            p.add(Box.createVerticalStrut(10));
-            p.add(label("Featured upcoming drive (#1): " + first.getTitle(), 12, MUTED, false));
+        if (!orgOwner) {
+            DonationDrive first = drives.findDriveRecursive(1);
+            if (first != null) {
+                p.add(Box.createVerticalStrut(10));
+                p.add(label("Featured upcoming drive (#1): " + first.getTitle(), 12, MUTED, false));
+            }
         }
         page("Donation Drives", p);
     }
@@ -688,8 +710,9 @@ public class DashboardFrame extends JFrame {
             Validation.validateAddress(location.getText());
             int cap = Integer.parseInt(capacity.getText().trim());
             Validation.validateUnits(cap);
-            int id = drives.add(user.getId(), new DonationDrive(0, title.getText().trim(), user.getName(),
-                    date.getText().trim(), location.getText().trim(), cap));
+            String organizerName = (user instanceof Organization org) ? org.getOrganizationName() : user.getName();
+            int id = drives.add(user.getId(), new DonationDrive(0, title.getText().trim(), organizerName,
+                    date.getText().trim(), location.getText().trim(), cap, user.getEmail()));
             info("Donation drive saved with ID #" + id + ".");
             drives();
         } catch (Exception e) {

@@ -18,6 +18,10 @@ public class DriveService {
         return repository.getAll();
     }
 
+    public List<DonationDrive> getByOrganizerEmail(String organizerEmail) {
+        return repository.getByOrganizerEmail(organizerEmail);
+    }
+
     public int totalDrives() {
         return repository.getAll().size();
     }

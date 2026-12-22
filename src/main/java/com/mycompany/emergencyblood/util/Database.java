@@ -89,8 +89,14 @@ public class Database {
                         "organizer VARCHAR(255), " +
                         "drive_date VARCHAR(50), " +
                         "location VARCHAR(255), " +
-                        "capacity INTEGER)"
+                        "capacity INTEGER, " +
+                        "organizer_email VARCHAR(255))"
                 );
+            } else {
+                try {
+                    s.executeUpdate("ALTER TABLE drives ADD COLUMN organizer_email VARCHAR(255)");
+                } catch (SQLException ignored) {
+                }
             }
 
             if (!tableExists(c, "blood_units")) {
@@ -180,31 +186,6 @@ public class Database {
             Admin admin = new Admin(5, "System Admin", "admin@demo.com", "03444444444", defaultHash);
             admin.setLocation(new Location("Hyderabad", 25.3960, 68.3578));
             saveUser(c, admin);
-        }
-
-        if (countRows(s, "blood_requests") == 0) {
-            saveRequest(c, new BloodRequest(1, "Emergency Family", "O+", 3, "CRITICAL",
-                    "Latifabad, Hyderabad", new Location("Latifabad, Hyderabad", 25.3679, 68.3526), 15.0));
-            saveRequest(c, new BloodRequest(2, "City Hospital", "A+", 2, "HIGH",
-                    "Saddar, Hyderabad", new Location("Saddar, Hyderabad", 25.3969, 68.3688), 10.0));
-        }
-
-        if (countRows(s, "drives") == 0) {
-            s.executeUpdate(
-                    "INSERT INTO drives VALUES (1, 'Campus Emergency Blood Camp', " +
-                    "'City Welfare Organization', '2026-12-30', 'Bahria University, Karachi', 50)"
-            );
-            s.executeUpdate(
-                    "INSERT INTO drives VALUES (2, 'Hyderabad Community Drive', " +
-                    "'Hyderabad Blood Bank', '2027-01-12', 'Latifabad, Hyderabad', 40)"
-            );
-        }
-
-        if (countRows(s, "blood_units") == 0) {
-            saveBloodUnit(c, new BloodUnit("U001", "O+", "2026-12-10", "2027-01-15", true, "bank@demo.com"));
-            saveBloodUnit(c, new BloodUnit("U002", "A+", "2026-12-15", "2027-02-10", true, "bank@demo.com"));
-            saveBloodUnit(c, new BloodUnit("U003", "B+", "2026-12-18", "2027-03-01", false, "bank@demo.com"));
-            saveBloodUnit(c, new BloodUnit("U004", "O-", "2023-11-20", "2024-01-01", true, "bank@demo.com"));
         }
     }
 
@@ -611,8 +592,8 @@ public class Database {
     // ---- Drives ----
     public static int saveDrive(DonationDrive d) {
         String nextIdSql = "SELECT MAX(id) FROM drives";
-        String updateSql = "UPDATE drives SET title=?, organizer=?, drive_date=?, location=?, capacity=? WHERE id=?";
-        String insertSql = "INSERT INTO drives (id, title, organizer, drive_date, location, capacity) VALUES (?,?,?,?,?,?)";
+        String updateSql = "UPDATE drives SET title=?, organizer=?, drive_date=?, location=?, capacity=?, organizer_email=? WHERE id=?";
+        String insertSql = "INSERT INTO drives (id, title, organizer, drive_date, location, capacity, organizer_email) VALUES (?,?,?,?,?,?,?)";
 
         try (Connection c = connect()) {
             int id = d.getId();
@@ -628,7 +609,8 @@ public class Database {
                 p.setString(3, d.getDate());
                 p.setString(4, d.getLocation());
                 p.setInt(5, d.getCapacity());
-                p.setInt(6, id);
+                p.setString(6, d.getOrganizerEmail());
+                p.setInt(7, id);
                 updated = p.executeUpdate();
             }
             if (updated == 0) {
@@ -639,6 +621,7 @@ public class Database {
                     p.setString(4, d.getDate());
                     p.setString(5, d.getLocation());
                     p.setInt(6, d.getCapacity());
+                    p.setString(7, d.getOrganizerEmail());
                     p.executeUpdate();
                 }
             }
@@ -651,7 +634,7 @@ public class Database {
 
     public static List<DonationDrive> getDrives() {
         List<DonationDrive> result = new ArrayList<>();
-        String sql = "SELECT id, title, organizer, drive_date, location, capacity FROM drives ORDER BY id";
+        String sql = "SELECT id, title, organizer, drive_date, location, capacity, organizer_email FROM drives ORDER BY id";
         try (Connection c = connect();
              Statement s = c.createStatement();
              ResultSet rs = s.executeQuery(sql)) {
@@ -662,7 +645,8 @@ public class Database {
                         rs.getString("organizer"),
                         rs.getString("drive_date"),
                         rs.getString("location"),
-                        rs.getInt("capacity")
+                        rs.getInt("capacity"),
+                        rs.getString("organizer_email")
                 ));
             }
         } catch (SQLException e) {
