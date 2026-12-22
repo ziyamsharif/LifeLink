@@ -10,6 +10,7 @@ import com.mycompany.emergencyblood.util.AppContext;
 import com.mycompany.emergencyblood.util.Validation;
 import java.awt.*;
 import java.awt.event.KeyEvent;
+import java.util.function.BooleanSupplier;
 import javax.swing.*;
 import javax.swing.border.CompoundBorder;
 import javax.swing.border.EmptyBorder;
@@ -319,60 +320,60 @@ public class LoginFrame extends JFrame {
         gbc.insets = new Insets(10, 0, 0, 0);
         form.add(hint, gbc);
 
-        if (!showFormDialog("Create your account", "Select your account type — accounts require Admin verification.", form, "Create Account")) {
-            return;
-        }
+        showFormDialog("Create your account", "Select your account type — accounts require Admin verification.", form, "Create Account", () -> {
+            try {
+                int roleIdx = roleBox.getSelectedIndex();
+                String name = nameField.getText().trim();
+                String em = emailField.getText().trim();
+                String ph = phoneField.getText().trim();
+                String pw = new String(passField.getPassword());
+                String country = countryField.getText().trim();
+                String city = cityField.getText().trim();
+                String area = areaField.getText().trim();
+                String street = streetField.getText().trim();
 
-        try {
-            int roleIdx = roleBox.getSelectedIndex();
-            String name = nameField.getText().trim();
-            String em = emailField.getText().trim();
-            String ph = phoneField.getText().trim();
-            String pw = new String(passField.getPassword());
-            String country = countryField.getText().trim();
-            String city = cityField.getText().trim();
-            String area = areaField.getText().trim();
-            String street = streetField.getText().trim();
+                Validation.validateText(name, roleIdx == 0 ? "Name" : "Contact Person Name");
+                Validation.validateEmail(em);
+                Validation.validatePhone(ph);
+                Validation.validatePassword(pw);
 
-            Validation.validateText(name, roleIdx == 0 ? "Name" : "Contact Person Name");
-            Validation.validateEmail(em);
-            Validation.validatePhone(ph);
-            Validation.validatePassword(pw);
+                if (AppContext.USERS.findByEmail(em) != null) {
+                    throw new InvalidRequestException("An account with this email already exists.");
+                }
 
-            if (AppContext.USERS.findByEmail(em) != null) {
-                throw new InvalidRequestException("An account with this email already exists.");
+                Location loc = AppContext.LOCATIONS.resolveLocation(country, city, area, street);
+                String hashedPw = Validation.hashPassword(pw);
+                int id = AppContext.USERS.nextId();
+                User newUser;
+
+                if (roleIdx == 0) {
+                    String bg = String.valueOf(groupBox.getSelectedItem());
+                    Validation.validateBloodGroup(bg);
+                    NormalUser nu = new NormalUser(id, name, em, ph, hashedPw, bg);
+                    nu.setAvailable(availableBox.isSelected());
+                    newUser = nu;
+                } else if (roleIdx == 1) {
+                    String bankName = orgField.getText().trim();
+                    Validation.validateText(bankName, "Blood Bank Name");
+                    newUser = new BloodBank(id, name, em, ph, hashedPw, bankName);
+                } else {
+                    String orgName = orgField.getText().trim();
+                    Validation.validateText(orgName, "Organization Name");
+                    newUser = new Organization(id, name, em, ph, hashedPw, orgName);
+                }
+
+                newUser.setLocation(loc);
+                newUser.setVerified(false);
+                AppContext.USERS.add(newUser);
+                email.setText(em);
+                showAlert("Registration successful", "Your " + newUser.getRole().replace('_', ' ').toLowerCase()
+                        + " account has been created and is waiting for Admin verification.", false);
+                return true;
+            } catch (InvalidRequestException ex) {
+                showAlert("Validation Error", ex.getMessage(), true);
+                return false;
             }
-
-            Location loc = AppContext.LOCATIONS.resolveLocation(country, city, area, street);
-            String hashedPw = Validation.hashPassword(pw);
-            int id = AppContext.USERS.nextId();
-            User newUser;
-
-            if (roleIdx == 0) {
-                String bg = String.valueOf(groupBox.getSelectedItem());
-                Validation.validateBloodGroup(bg);
-                NormalUser nu = new NormalUser(id, name, em, ph, hashedPw, bg);
-                nu.setAvailable(availableBox.isSelected());
-                newUser = nu;
-            } else if (roleIdx == 1) {
-                String bankName = orgField.getText().trim();
-                Validation.validateText(bankName, "Blood Bank Name");
-                newUser = new BloodBank(id, name, em, ph, hashedPw, bankName);
-            } else {
-                String orgName = orgField.getText().trim();
-                Validation.validateText(orgName, "Organization Name");
-                newUser = new Organization(id, name, em, ph, hashedPw, orgName);
-            }
-
-            newUser.setLocation(loc);
-            newUser.setVerified(false);
-            AppContext.USERS.add(newUser);
-            email.setText(em);
-            showAlert("Registration successful", "Your " + newUser.getRole().replace('_', ' ').toLowerCase()
-                    + " account has been created and is waiting for Admin verification.", false);
-        } catch (InvalidRequestException ex) {
-            showAlert("Validation Error", ex.getMessage(), true);
-        }
+        });
     }
 
     private int addFormRow(JPanel form, GridBagConstraints gbc, int row, String labelText, JComponent input) {
@@ -390,7 +391,7 @@ public class LoginFrame extends JFrame {
         return row;
     }
 
-    private boolean showFormDialog(String title, String subtitle, JPanel body, String okText) {
+    private boolean showFormDialog(String title, String subtitle, JPanel body, String okText, BooleanSupplier onSubmit) {
         final boolean[] confirmed = {false};
         JDialog dialog = new JDialog(this, title, true);
         dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
@@ -429,8 +430,10 @@ public class LoginFrame extends JFrame {
         JButton okBtn = styledButton(okText, true);
         cancelBtn.addActionListener(e -> dialog.dispose());
         okBtn.addActionListener(e -> {
-            confirmed[0] = true;
-            dialog.dispose();
+            if (onSubmit == null || onSubmit.getAsBoolean()) {
+                confirmed[0] = true;
+                dialog.dispose();
+            }
         });
         footer.add(cancelBtn);
         footer.add(okBtn);
@@ -448,7 +451,9 @@ public class LoginFrame extends JFrame {
     }
 
     private void showAlert(String title, String message, boolean isError) {
-        JDialog dialog = new JDialog(this, title, true);
+        Window active = KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+        Window owner = (active instanceof Dialog || active instanceof Frame) ? active : this;
+        JDialog dialog = new JDialog(owner, title, Dialog.ModalityType.APPLICATION_MODAL);
         dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
         dialog.setLayout(new BorderLayout());
 
@@ -489,7 +494,7 @@ public class LoginFrame extends JFrame {
                 KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
 
         dialog.pack();
-        dialog.setLocationRelativeTo(this);
+        dialog.setLocationRelativeTo(owner);
         dialog.setVisible(true);
     }
 }

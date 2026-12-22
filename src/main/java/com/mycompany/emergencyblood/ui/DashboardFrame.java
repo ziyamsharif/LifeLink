@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import javax.swing.*;
 import javax.swing.border.CompoundBorder;
 import javax.swing.border.EmptyBorder;
@@ -361,75 +362,76 @@ public class DashboardFrame extends JFrame {
         row = addFormRow(form, gbc, row, "Search Radius (km)", radiusField);
         addFormRow(form, gbc, row, "Donor Ranking Strategy", strategyBox);
 
-        if (!showFormDialog("Create Blood Request", "Location is resolved via OpenStreetMap for nearest-donor matching.", form, "Submit Request")) {
-            return;
-        }
+        showFormDialog("Create Blood Request", "Location is resolved via OpenStreetMap for nearest-donor matching.", form, "Submit Request", () -> {
+            try {
+                String bg = String.valueOf(groupBox.getSelectedItem());
+                int units = Integer.parseInt(unitsField.getText().trim());
+                String urgency = String.valueOf(urgencyBox.getSelectedItem());
+                double radiusKm = Double.parseDouble(radiusField.getText().trim());
+                Validation.validateBloodGroup(bg);
+                Validation.validateUnits(units);
+                Validation.validateRadiusKm(radiusKm);
+                Location loc = AppContext.LOCATIONS.resolveLocation(
+                        countryField.getText().trim(),
+                        cityField.getText().trim(),
+                        areaField.getText().trim(),
+                        streetField.getText().trim());
+                RankingStrategy strategy = strategyBox.getSelectedIndex() == 1
+                        ? new DistanceFirstStrategy() : new UrgencyWeightedStrategy();
+                AppContext.MATCHING.setRankingStrategy(strategy);
 
-        try {
-            String bg = String.valueOf(groupBox.getSelectedItem());
-            int units = Integer.parseInt(unitsField.getText().trim());
-            String urgency = String.valueOf(urgencyBox.getSelectedItem());
-            double radiusKm = Double.parseDouble(radiusField.getText().trim());
-            Validation.validateBloodGroup(bg);
-            Validation.validateUnits(units);
-            Validation.validateRadiusKm(radiusKm);
-            Location loc = AppContext.LOCATIONS.resolveLocation(
-                    countryField.getText().trim(),
-                    cityField.getText().trim(),
-                    areaField.getText().trim(),
-                    streetField.getText().trim());
-            RankingStrategy strategy = strategyBox.getSelectedIndex() == 1
-                    ? new DistanceFirstStrategy() : new UrgencyWeightedStrategy();
-            AppContext.MATCHING.setRankingStrategy(strategy);
+                BloodRequest req = new BloodRequest(requests.nextId(), user.getName(), bg, units, urgency, loc.getAddress(), loc, radiusKm);
+                requests.addRequest(req);
+                List<MatchingService.MatchResult> matches = AppContext.MATCHING.matchAndNotifyDonors(
+                        req, user, AppContext.USERS.getAll(), radiusKm, AppContext.NOTIFICATIONS);
+                Database.saveRequest(req);
+                AppData.saveRequests(requests.getRequests());
 
-            BloodRequest req = new BloodRequest(requests.nextId(), user.getName(), bg, units, urgency, loc.getAddress(), loc, radiusKm);
-            requests.addRequest(req);
-            List<MatchingService.MatchResult> matches = AppContext.MATCHING.matchAndNotifyDonors(
-                    req, user, AppContext.USERS.getAll(), radiusKm, AppContext.NOTIFICATIONS);
-            Database.saveRequest(req);
-            AppData.saveRequests(requests.getRequests());
+                JPanel result = vertical();
+                JPanel summary = card();
+                summary.setLayout(new BoxLayout(summary, BoxLayout.Y_AXIS));
+                summary.setAlignmentX(Component.LEFT_ALIGNMENT);
+                summary.add(label("Request #" + req.getId() + " Created", 18, NAVY, true));
+                summary.add(Box.createVerticalStrut(6));
+                summary.add(label("Blood Group: " + req.getBloodGroup() + "  |  Units: " + req.getRequiredUnits()
+                        + "  |  Urgency: " + req.getUrgency() + "  |  Radius: " + radiusKm + " km", 13, NAVY, false));
+                summary.add(Box.createVerticalStrut(4));
+                summary.add(label("Map Location: " + loc + "  |  Strategy: " + strategy.getName(), 12, MUTED, false));
+                result.add(summary);
+                result.add(Box.createVerticalStrut(16));
 
-            JPanel result = vertical();
-            JPanel summary = card();
-            summary.setLayout(new BoxLayout(summary, BoxLayout.Y_AXIS));
-            summary.setAlignmentX(Component.LEFT_ALIGNMENT);
-            summary.add(label("Request #" + req.getId() + " Created", 18, NAVY, true));
-            summary.add(Box.createVerticalStrut(6));
-            summary.add(label("Blood Group: " + req.getBloodGroup() + "  |  Units: " + req.getRequiredUnits()
-                    + "  |  Urgency: " + req.getUrgency() + "  |  Radius: " + radiusKm + " km", 13, NAVY, false));
-            summary.add(Box.createVerticalStrut(4));
-            summary.add(label("Map Location: " + loc + "  |  Strategy: " + strategy.getName(), 12, MUTED, false));
-            result.add(summary);
-            result.add(Box.createVerticalStrut(16));
-
-            result.add(label("Matched Eligible Donors (" + matches.size() + ")", 15, NAVY, true));
-            result.add(Box.createVerticalStrut(6));
-            if (matches.isEmpty()) {
-                result.add(label("No eligible compatible donor matched within " + radiusKm + " km. A default notification was sent to you.", 13, MUTED, false));
-            } else {
-                List<Object[]> matchRows = new ArrayList<>();
-                for (MatchingService.MatchResult m : matches) {
-                    Location dl = m.getDonor().getLocation();
-                    String areaCity = dl != null ? Location.formatFullAddress("", dl.getArea(), dl.getCity(), dl.getCountry()) : "Unknown";
-                    String addr = dl != null ? dl.getAddress() : "Unknown";
-                    matchRows.add(new Object[]{m.getDonor().getName(), m.getDonor().getBloodGroup(), areaCity, addr,
-                            String.format("%.2f km", m.getDistanceKm()), String.format("%.1f / 100", m.getScore())});
+                result.add(label("Matched Eligible Donors (" + matches.size() + ")", 15, NAVY, true));
+                result.add(Box.createVerticalStrut(6));
+                if (matches.isEmpty()) {
+                    result.add(label("No eligible compatible donor matched within " + radiusKm + " km. A default notification was sent to you.", 13, MUTED, false));
+                } else {
+                    List<Object[]> matchRows = new ArrayList<>();
+                    for (MatchingService.MatchResult m : matches) {
+                        Location dl = m.getDonor().getLocation();
+                        String areaCity = dl != null ? Location.formatFullAddress("", dl.getArea(), dl.getCity(), dl.getCountry()) : "Unknown";
+                        String addr = dl != null ? dl.getAddress() : "Unknown";
+                        matchRows.add(new Object[]{m.getDonor().getName(), m.getDonor().getBloodGroup(), areaCity, addr,
+                                String.format("%.2f km", m.getDistanceKm()), String.format("%.1f / 100", m.getScore())});
+                    }
+                    result.add(styledTableScroll(new String[]{"Donor", "Blood Group", "Area / City", "Full Address", "Distance", "Match Score"}, matchRows));
                 }
-                result.add(styledTableScroll(new String[]{"Donor", "Blood Group", "Area / City", "Full Address", "Distance", "Match Score"}, matchRows));
+                result.add(Box.createVerticalStrut(16));
+
+                List<BloodUnit> compatUnits = AppContext.MATCHING.findAvailableBloodUnits(bg, bank.getAll());
+                result.add(label("Available Compatible Blood Units (" + compatUnits.size() + ")", 15, NAVY, true));
+                result.add(Box.createVerticalStrut(6));
+                result.add(styledTableScroll(unitColumns(), unitRows(compatUnits)));
+
+                page("Request Created", result);
+                return true;
+            } catch (NumberFormatException e) {
+                error("Units and radius (km) must be valid numbers.");
+                return false;
+            } catch (InvalidRequestException e) {
+                error(e.getMessage());
+                return false;
             }
-            result.add(Box.createVerticalStrut(16));
-
-            List<BloodUnit> compatUnits = AppContext.MATCHING.findAvailableBloodUnits(bg, bank.getAll());
-            result.add(label("Available Compatible Blood Units (" + compatUnits.size() + ")", 15, NAVY, true));
-            result.add(Box.createVerticalStrut(6));
-            result.add(styledTableScroll(unitColumns(), unitRows(compatUnits)));
-
-            page("Request Created", result);
-        } catch (NumberFormatException e) {
-            error("Units and radius (km) must be valid numbers.");
-        } catch (InvalidRequestException e) {
-            error(e.getMessage());
-        }
+        });
     }
 
     private void myRequests() {
@@ -701,23 +703,24 @@ public class DashboardFrame extends JFrame {
         row = addFormRow(form, gbc, row, "Location / Venue", location);
         addFormRow(form, gbc, row, "Capacity", capacity);
 
-        if (!showFormDialog("Create Donation Drive", "Schedule a new community blood donation drive.", form, "Save Drive")) {
-            return;
-        }
-        try {
-            Validation.validateText(title.getText(), "Title");
-            Validation.validateText(date.getText(), "Date");
-            Validation.validateAddress(location.getText());
-            int cap = Integer.parseInt(capacity.getText().trim());
-            Validation.validateUnits(cap);
-            String organizerName = (user instanceof Organization org) ? org.getOrganizationName() : user.getName();
-            int id = drives.add(user.getId(), new DonationDrive(0, title.getText().trim(), organizerName,
-                    date.getText().trim(), location.getText().trim(), cap, user.getEmail()));
-            info("Donation drive saved with ID #" + id + ".");
-            drives();
-        } catch (Exception e) {
-            error("Invalid drive data: " + e.getMessage());
-        }
+        showFormDialog("Create Donation Drive", "Schedule a new community blood donation drive.", form, "Save Drive", () -> {
+            try {
+                Validation.validateText(title.getText(), "Title");
+                Validation.validateText(date.getText(), "Date");
+                Validation.validateAddress(location.getText());
+                int cap = Integer.parseInt(capacity.getText().trim());
+                Validation.validateUnits(cap);
+                String organizerName = (user instanceof Organization org) ? org.getOrganizationName() : user.getName();
+                int id = drives.add(user.getId(), new DonationDrive(0, title.getText().trim(), organizerName,
+                        date.getText().trim(), location.getText().trim(), cap, user.getEmail()));
+                info("Donation drive saved with ID #" + id + ".");
+                drives();
+                return true;
+            } catch (Exception e) {
+                error("Invalid drive data: " + e.getMessage());
+                return false;
+            }
+        });
     }
 
     private void bloodBanks() {
@@ -772,13 +775,14 @@ public class DashboardFrame extends JFrame {
                 JComboBox<String> choiceBox = styledCombo(new String[]{"ACCEPTED", "REJECTED"});
                 JPanel form = formPanel();
                 addFormRow(form, formGbc(), 0, "Response for Notification #" + nid, choiceBox);
-                if (showFormDialog("Respond to Notification", "Accept or decline this blood coordination notification.", form, "Submit Response")) {
+                showFormDialog("Respond to Notification", "Accept or decline this blood coordination notification.", form, "Submit Response", () -> {
                     String choice = String.valueOf(choiceBox.getSelectedItem());
                     if (AppContext.NOTIFICATIONS.respond(nid, user.getEmail(), choice)) {
                         info("Notification #" + nid + " updated to " + choice + ".");
                         notifications();
                     }
-                }
+                    return true;
+                });
             });
             p.add(respondBtn);
         }
@@ -911,42 +915,42 @@ public class DashboardFrame extends JFrame {
             addFormRow(form, gbc, row, "Organization Name", orgField);
         }
 
-        if (!showFormDialog("Edit Profile", "Location is geocoded via OpenStreetMap for accurate matching.", form, "Save Changes")) {
-            return;
-        }
+        showFormDialog("Edit Profile", "Location is geocoded via OpenStreetMap for accurate matching.", form, "Save Changes", () -> {
+            try {
+                String newName = nameField.getText().trim();
+                String newPhone = phoneField.getText().trim();
+                Validation.validateText(newName, "Name");
+                Validation.validatePhone(newPhone);
+                Location newLoc = AppContext.LOCATIONS.resolveLocation(
+                        countryField.getText().trim(),
+                        cityField.getText().trim(),
+                        areaField.getText().trim(),
+                        streetField.getText().trim());
 
-        try {
-            String newName = nameField.getText().trim();
-            String newPhone = phoneField.getText().trim();
-            Validation.validateText(newName, "Name");
-            Validation.validatePhone(newPhone);
-            Location newLoc = AppContext.LOCATIONS.resolveLocation(
-                    countryField.getText().trim(),
-                    cityField.getText().trim(),
-                    areaField.getText().trim(),
-                    streetField.getText().trim());
+                if (user instanceof NormalUser d) {
+                    String newBg = String.valueOf(groupBox.getSelectedItem());
+                    Validation.validateBloodGroup(newBg);
+                    d.setBloodGroup(newBg);
+                    d.setAvailable(availBox.isSelected());
+                } else if (user instanceof Organization org) {
+                    String newOrg = orgField.getText().trim();
+                    Validation.validateText(newOrg, "Organization Name");
+                    org.setOrganizationName(newOrg);
+                }
 
-            if (user instanceof NormalUser d) {
-                String newBg = String.valueOf(groupBox.getSelectedItem());
-                Validation.validateBloodGroup(newBg);
-                d.setBloodGroup(newBg);
-                d.setAvailable(availBox.isSelected());
-            } else if (user instanceof Organization org) {
-                String newOrg = orgField.getText().trim();
-                Validation.validateText(newOrg, "Organization Name");
-                org.setOrganizationName(newOrg);
+                user.setName(newName);
+                user.setPhone(newPhone);
+                user.setLocation(newLoc);
+                AppContext.USERS.update(user);
+                userNameLabel.setText(user.getName());
+                info("Your profile has been updated.");
+                profile();
+                return true;
+            } catch (InvalidRequestException ex) {
+                error(ex.getMessage());
+                return false;
             }
-
-            user.setName(newName);
-            user.setPhone(newPhone);
-            user.setLocation(newLoc);
-            AppContext.USERS.update(user);
-            userNameLabel.setText(user.getName());
-            info("Your profile has been updated.");
-            profile();
-        } catch (InvalidRequestException ex) {
-            error(ex.getMessage());
-        }
+        });
     }
 
     private void bankRequests() {
@@ -990,23 +994,24 @@ public class DashboardFrame extends JFrame {
         row = addFormRow(form, gbc, row, "Request ID", idField);
         addFormRow(form, gbc, row, "New Status", statusBox);
 
-        if (!showFormDialog("Update Request Status", "Change the coordination status for a blood request.", form, "Update Status")) {
-            return;
-        }
-        try {
-            BloodRequest r = requests.findRequest(Integer.parseInt(idField.getText().trim()));
-            if (r == null) {
-                error("Request not found.");
-                return;
+        showFormDialog("Update Request Status", "Change the coordination status for a blood request.", form, "Update Status", () -> {
+            try {
+                BloodRequest r = requests.findRequest(Integer.parseInt(idField.getText().trim()));
+                if (r == null) {
+                    error("Request not found.");
+                    return false;
+                }
+                r.setStatus((RequestStatus) statusBox.getSelectedItem());
+                Database.saveRequest(r);
+                AppData.saveRequests(requests.getRequests());
+                info("Request #" + r.getId() + " updated to " + r.getStatus() + ".");
+                bankRequests();
+                return true;
+            } catch (NumberFormatException e) {
+                error("Invalid request ID.");
+                return false;
             }
-            r.setStatus((RequestStatus) statusBox.getSelectedItem());
-            Database.saveRequest(r);
-            AppData.saveRequests(requests.getRequests());
-            info("Request #" + r.getId() + " updated to " + r.getStatus() + ".");
-            bankRequests();
-        } catch (NumberFormatException e) {
-            error("Invalid request ID.");
-        }
+        });
     }
 
     private void inventory() {
@@ -1057,24 +1062,25 @@ public class DashboardFrame extends JFrame {
         row = addFormRow(form, gbc, row, "Expiry Date (YYYY-MM-DD)", expField);
         addFormRow(form, gbc, row, "Screening Status", screened);
 
-        if (!showFormDialog("Add Blood Unit", "Record a new blood unit in inventory.", form, "Save Unit")) {
-            return;
-        }
-        try {
-            Validation.validateText(idField.getText(), "Unit ID");
-            LocalDate c = LocalDate.parse(colField.getText().trim());
-            LocalDate e = LocalDate.parse(expField.getText().trim());
-            if (e.isBefore(c)) {
-                throw new InvalidRequestException("Expiry date cannot be before collection date.");
+        showFormDialog("Add Blood Unit", "Record a new blood unit in inventory.", form, "Save Unit", () -> {
+            try {
+                Validation.validateText(idField.getText(), "Unit ID");
+                LocalDate c = LocalDate.parse(colField.getText().trim());
+                LocalDate e = LocalDate.parse(expField.getText().trim());
+                if (e.isBefore(c)) {
+                    throw new InvalidRequestException("Expiry date cannot be before collection date.");
+                }
+                BloodUnit u = new BloodUnit(idField.getText().trim(), String.valueOf(groupBox.getSelectedItem()),
+                        c.toString(), e.toString(), screened.isSelected(), user.getEmail());
+                bank.add(u);
+                info("Blood unit " + u.getUnitId() + " added to inventory.");
+                inventory();
+                return true;
+            } catch (Exception ex) {
+                error("Invalid unit data: " + ex.getMessage());
+                return false;
             }
-            BloodUnit u = new BloodUnit(idField.getText().trim(), String.valueOf(groupBox.getSelectedItem()),
-                    c.toString(), e.toString(), screened.isSelected(), user.getEmail());
-            bank.add(u);
-            info("Blood unit " + u.getUnitId() + " added to inventory.");
-            inventory();
-        } catch (Exception ex) {
-            error("Invalid unit data: " + ex.getMessage());
-        }
+        });
     }
 
     private void screening() {
@@ -1160,23 +1166,24 @@ public class DashboardFrame extends JFrame {
         JPanel form = formPanel();
         addFormRow(form, formGbc(), 0, "User Email to Verify", emailField);
 
-        if (!showFormDialog("Verify User Account", "Approve a registered user account for full platform access.", form, "Verify User")) {
-            return;
-        }
-        String em = emailField.getText().trim();
-        if (em.isBlank()) {
-            return;
-        }
-        User t = AppContext.USERS.findByEmail(em);
-        if (t == null) {
-            error("User not found.");
-            return;
-        }
-        t.setVerified(true);
-        AppContext.USERS.update(t);
-        AppContext.NOTIFICATIONS.sendNotification(t, 0, "Your account has been verified by Admin.", "INFO");
-        info("Verified: " + t.getName() + " (" + t.getEmail() + ")");
-        adminUsers();
+        showFormDialog("Verify User Account", "Approve a registered user account for full platform access.", form, "Verify User", () -> {
+            String em = emailField.getText().trim();
+            if (em.isBlank()) {
+                error("User email is required.");
+                return false;
+            }
+            User t = AppContext.USERS.findByEmail(em);
+            if (t == null) {
+                error("User not found.");
+                return false;
+            }
+            t.setVerified(true);
+            AppContext.USERS.update(t);
+            AppContext.NOTIFICATIONS.sendNotification(t, 0, "Your account has been verified by Admin.", "INFO");
+            info("Verified: " + t.getName() + " (" + t.getEmail() + ")");
+            adminUsers();
+            return true;
+        });
     }
 
     private void adminAddRestriction(String prefillEmail) {
@@ -1201,27 +1208,28 @@ public class DashboardFrame extends JFrame {
         row = addFormRow(form, gbc, row, "Restriction Type", perm);
         addFormRow(form, gbc, row, "End Date (YYYY-MM-DD)", end);
 
-        if (!showFormDialog("Add Medical Restriction", "Record a temporary or permanent donation restriction.", form, "Save Restriction")) {
-            return;
-        }
-        User t = AppContext.USERS.findByEmail(em.getText().trim());
-        if (!(t instanceof NormalUser donor)) {
-            error("Donor not found.");
-            return;
-        }
-        try {
-            Validation.validateText(reason.getText(), "Reason");
-            String endDate = perm.isSelected() ? null : end.getText().trim();
-            if (!perm.isSelected()) {
-                LocalDate.parse(endDate);
+        showFormDialog("Add Medical Restriction", "Record a temporary or permanent donation restriction.", form, "Save Restriction", () -> {
+            User t = AppContext.USERS.findByEmail(em.getText().trim());
+            if (!(t instanceof NormalUser donor)) {
+                error("Donor not found.");
+                return false;
             }
-            MedicalRestriction r = new MedicalRestriction(reason.getText().trim(), perm.isSelected(), endDate);
-            donor.addRestriction(r);
-            Database.saveRestriction(donor.getEmail(), r);
-            info("Restriction added for " + donor.getName() + ":\n" + r);
-        } catch (Exception ex) {
-            error("Invalid restriction data: " + ex.getMessage());
-        }
+            try {
+                Validation.validateText(reason.getText(), "Reason");
+                String endDate = perm.isSelected() ? null : end.getText().trim();
+                if (!perm.isSelected()) {
+                    LocalDate.parse(endDate);
+                }
+                MedicalRestriction r = new MedicalRestriction(reason.getText().trim(), perm.isSelected(), endDate);
+                donor.addRestriction(r);
+                Database.saveRestriction(donor.getEmail(), r);
+                info("Restriction added for " + donor.getName() + ":\n" + r);
+                return true;
+            } catch (Exception ex) {
+                error("Invalid restriction data: " + ex.getMessage());
+                return false;
+            }
+        });
     }
 
     private String[] unitColumns() {
@@ -1362,7 +1370,7 @@ public class DashboardFrame extends JFrame {
         return row;
     }
 
-    private boolean showFormDialog(String title, String subtitle, JPanel body, String okText) {
+    private boolean showFormDialog(String title, String subtitle, JPanel body, String okText, BooleanSupplier onSubmit) {
         final boolean[] confirmed = {false};
         JDialog dialog = new JDialog(this, title, true);
         dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
@@ -1401,8 +1409,10 @@ public class DashboardFrame extends JFrame {
         JButton okBtn = button(okText, true);
         cancelBtn.addActionListener(e -> dialog.dispose());
         okBtn.addActionListener(e -> {
-            confirmed[0] = true;
-            dialog.dispose();
+            if (onSubmit == null || onSubmit.getAsBoolean()) {
+                confirmed[0] = true;
+                dialog.dispose();
+            }
         });
         footer.add(cancelBtn);
         footer.add(okBtn);
@@ -1428,7 +1438,9 @@ public class DashboardFrame extends JFrame {
     }
 
     private void showAlert(String title, String message, boolean isError) {
-        JDialog dialog = new JDialog(this, title, true);
+        Window active = KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+        Window owner = (active instanceof Dialog || active instanceof Frame) ? active : this;
+        JDialog dialog = new JDialog(owner, title, Dialog.ModalityType.APPLICATION_MODAL);
         dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
         dialog.setLayout(new BorderLayout());
 
@@ -1470,7 +1482,7 @@ public class DashboardFrame extends JFrame {
                 KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
 
         dialog.pack();
-        dialog.setLocationRelativeTo(this);
+        dialog.setLocationRelativeTo(owner);
         dialog.setVisible(true);
     }
 }
