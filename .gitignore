@@ -1,0 +1,25 @@
+# Maven build output
+target/
+
+# Compiled Java classes and archives
+*.class
+*.jar
+*.war
+*.ear
+*.log
+
+# Local database and runtime data files
+*.accdb
+*.laccdb
+emergency_blood_data.txt
+
+# IDE and OS files
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+nbproject/private/
+.DS_Store
+Thumbs.db
