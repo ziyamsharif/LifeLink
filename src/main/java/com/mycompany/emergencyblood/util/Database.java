@@ -161,29 +161,7 @@ public class Database {
     private static void seedDefaultData(Connection c, Statement s) throws SQLException {
         if (countRows(s, "users") == 0) {
             String defaultHash = Validation.hashPassword("1234");
-            NormalUser u1 = new NormalUser(1, "Ali Khan", "user@demo.com", "03000000000", defaultHash, "O+");
-            u1.setAvailable(true);
-            u1.setVerified(true);
-            u1.setLocation(new Location("Latifabad, Hyderabad", 25.3679, 68.3526));
-            saveUser(c, u1);
-
-            NormalUser u2 = new NormalUser(4, "Sara Ahmed", "donor2@demo.com", "03333333333", defaultHash, "O-");
-            u2.setAvailable(true);
-            u2.setVerified(true);
-            u2.setLocation(new Location("Clifton, Karachi", 24.8138, 67.0299));
-            saveUser(c, u2);
-
-            BloodBank bank = new BloodBank(2, "Bank Manager", "bank@demo.com", "03111111111", defaultHash, "Hyderabad Blood Bank");
-            bank.setVerified(true);
-            bank.setLocation(new Location("Saddar, Hyderabad", 25.3969, 68.3688));
-            saveUser(c, bank);
-
-            Organization org = new Organization(3, "Drive Manager", "org@demo.com", "03222222222", defaultHash, "City Welfare Organization");
-            org.setVerified(true);
-            org.setLocation(new Location("Qasimabad, Hyderabad", 25.3944, 68.3340));
-            saveUser(c, org);
-
-            Admin admin = new Admin(5, "System Admin", "admin@demo.com", "03444444444", defaultHash);
+            Admin admin = new Admin(1, "System Admin", "admin@demo.com", "03444444444", defaultHash);
             admin.setLocation(new Location("Hyderabad", 25.3960, 68.3578));
             saveUser(c, admin);
         }

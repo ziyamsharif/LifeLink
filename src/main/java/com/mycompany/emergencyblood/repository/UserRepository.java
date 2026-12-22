@@ -15,31 +15,8 @@ public class UserRepository {
             users.addAll(loaded);
             return;
         }
-        // Fallback defaults if DB is unavailable.
-        String defaultHash = Validation.hashPassword("1234");
-        NormalUser u1 = new NormalUser(1, "Ali Khan", "user@demo.com", "03000000000", defaultHash, "O+");
-        u1.setAvailable(true);
-        u1.setLocation(new Location("Latifabad, Hyderabad", 25.3679, 68.3526));
-        u1.setVerified(true);
-        users.add(u1);
-
-        NormalUser u2 = new NormalUser(4, "Sara Ahmed", "donor2@demo.com", "03333333333", defaultHash, "O-");
-        u2.setAvailable(true);
-        u2.setLocation(new Location("Clifton, Karachi", 24.8138, 67.0299));
-        u2.setVerified(true);
-        users.add(u2);
-
-        BloodBank bank = new BloodBank(2, "Bank Manager", "bank@demo.com", "03111111111", defaultHash, "Hyderabad Blood Bank");
-        bank.setLocation(new Location("Saddar, Hyderabad", 25.3969, 68.3688));
-        bank.setVerified(true);
-        users.add(bank);
-
-        Organization org = new Organization(3, "Drive Manager", "org@demo.com", "03222222222", defaultHash, "City Welfare Organization");
-        org.setLocation(new Location("Qasimabad, Hyderabad", 25.3944, 68.3340));
-        org.setVerified(true);
-        users.add(org);
-
-        Admin admin = new Admin(5, "System Admin", "admin@demo.com", "03444444444", defaultHash);
+        // Fallback Admin if DB is unavailable.
+        Admin admin = new Admin(1, "System Admin", "admin@demo.com", "03444444444", Validation.hashPassword("1234"));
         admin.setLocation(new Location("Hyderabad", 25.3960, 68.3578));
         users.add(admin);
     }
