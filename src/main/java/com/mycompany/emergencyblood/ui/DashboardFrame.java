@@ -258,8 +258,14 @@ public class DashboardFrame extends JFrame {
         JPanel cards = new JPanel(new GridLayout(1, 3, 14, 14));
         cards.setOpaque(false);
         cards.setMaximumSize(new Dimension(Integer.MAX_VALUE, 140));
+        int unitCount = (user instanceof BloodBank)
+                ? bank.getByBankEmail(user.getEmail()).size()
+                : bank.getAvailableUnits().size();
+        String unitLabel = (user instanceof BloodBank) ? "Your blood units" : "Available blood units";
+        String unitDesc = (user instanceof BloodBank) ? "Units owned by your blood bank" : "Screened & non-expired stock";
+
         cards.add(stat("Active blood requests", requests.getPrioritizedRequests().size(), "Prioritized requests in system"));
-        cards.add(stat("Available blood units", bank.getAvailableUnits().size(), "Screened & non-expired stock"));
+        cards.add(stat(unitLabel, unitCount, unitDesc));
         cards.add(stat("Donation drives", drives.getAll().size(), "Scheduled community drives"));
         p.add(cards);
         p.add(Box.createVerticalStrut(20));
@@ -308,7 +314,18 @@ public class DashboardFrame extends JFrame {
         page("Find Blood", p);
     }
 
+    private boolean requireVerified() {
+        if (!user.isVerified()) {
+            error("Your account is pending Admin verification. This action is restricted until verified.");
+            return false;
+        }
+        return true;
+    }
+
     private void createRequest() {
+        if (!requireVerified()) {
+            return;
+        }
         Location ul = user.getLocation();
         JComboBox<String> groupBox = styledCombo(new String[]{"A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"});
         JTextField unitsField = field("1");
@@ -433,6 +450,10 @@ public class DashboardFrame extends JFrame {
 
     private void donate() {
         if (!(user instanceof NormalUser donor)) {
+            error("Access denied: Donor account required.");
+            return;
+        }
+        if (!requireVerified()) {
             return;
         }
         EligibilityService es = new EligibilityService();
@@ -638,6 +659,13 @@ public class DashboardFrame extends JFrame {
     }
 
     private void addDrive() {
+        if (!(user instanceof BloodBank || user instanceof Organization)) {
+            error("Access denied: Blood Bank or Organization privileges required.");
+            return;
+        }
+        if (!requireVerified()) {
+            return;
+        }
         JTextField title = field("");
         JTextField date = field(LocalDate.now().plusDays(10).toString());
         JTextField location = field("");
@@ -899,6 +927,10 @@ public class DashboardFrame extends JFrame {
     }
 
     private void bankRequests() {
+        if (!(user instanceof BloodBank || user instanceof Admin)) {
+            error("Access denied: Blood Bank or Admin privileges required.");
+            return;
+        }
         List<BloodRequest> list = requests.getPrioritizedRequests();
         String[] cols = {"ID", "Requester", "Blood Group", "Required", "Remaining", "Urgency", "Location", "Status"};
         List<Object[]> rows = new ArrayList<>();
@@ -919,6 +951,13 @@ public class DashboardFrame extends JFrame {
     }
 
     private void updateRequestStatus(String prefillId) {
+        if (!(user instanceof BloodBank || user instanceof Admin)) {
+            error("Access denied: Blood Bank or Admin privileges required.");
+            return;
+        }
+        if (!requireVerified()) {
+            return;
+        }
         JTextField idField = field(prefillId);
         JComboBox<RequestStatus> statusBox = styledCombo(RequestStatus.values());
 
@@ -948,14 +987,35 @@ public class DashboardFrame extends JFrame {
     }
 
     private void inventory() {
+        if (!(user instanceof BloodBank)) {
+            error("Access denied: Blood Bank privileges required.");
+            return;
+        }
+        List<BloodUnit> owned = bank.getByBankEmail(user.getEmail());
         JPanel p = vertical();
-        p.add(toolbar("Blood Bank Inventory", "Add Unit", this::addBloodUnit));
+        p.add(toolbar("Your Blood Bank Inventory (" + owned.size() + ")", "Add Unit", this::addBloodUnit));
         p.add(Box.createVerticalStrut(8));
-        p.add(styledTableScroll(unitColumns(), unitRows(bank.getAll())));
+        if (owned.isEmpty()) {
+            JPanel empty = card();
+            empty.setLayout(new BoxLayout(empty, BoxLayout.Y_AXIS));
+            empty.add(label("No blood units recorded for your blood bank yet", 16, NAVY, true));
+            empty.add(Box.createVerticalStrut(6));
+            empty.add(label("Click 'Add Unit' above to register blood units owned by your facility.", 13, MUTED, false));
+            p.add(empty);
+        } else {
+            p.add(styledTableScroll(unitColumns(), unitRows(owned)));
+        }
         page("Blood Inventory", p);
     }
 
     private void addBloodUnit() {
+        if (!(user instanceof BloodBank)) {
+            error("Access denied: Blood Bank privileges required.");
+            return;
+        }
+        if (!requireVerified()) {
+            return;
+        }
         JTextField idField = field("");
         JComboBox<String> groupBox = styledCombo(new String[]{"A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"});
         JTextField colField = field(LocalDate.now().toString());
@@ -985,7 +1045,7 @@ public class DashboardFrame extends JFrame {
                 throw new InvalidRequestException("Expiry date cannot be before collection date.");
             }
             BloodUnit u = new BloodUnit(idField.getText().trim(), String.valueOf(groupBox.getSelectedItem()),
-                    c.toString(), e.toString(), screened.isSelected());
+                    c.toString(), e.toString(), screened.isSelected(), user.getEmail());
             bank.add(u);
             info("Blood unit " + u.getUnitId() + " added to inventory.");
             inventory();
@@ -995,11 +1055,16 @@ public class DashboardFrame extends JFrame {
     }
 
     private void screening() {
+        if (!(user instanceof BloodBank)) {
+            error("Access denied: Blood Bank privileges required.");
+            return;
+        }
+        List<BloodUnit> owned = bank.getByBankEmail(user.getEmail());
         JPanel p = vertical();
-        p.add(label("Medical Screening Records", 15, NAVY, true));
+        p.add(label("Medical Screening Records (" + owned.size() + ")", 15, NAVY, true));
         p.add(Box.createVerticalStrut(8));
         List<Object[]> rows = new ArrayList<>();
-        for (BloodUnit u : bank.getAll()) {
+        for (BloodUnit u : owned) {
             rows.add(new Object[]{u.getUnitId(), u.getBloodGroup(), u.isScreened() ? "Screened / Suitable" : "Unscreened"});
         }
         p.add(styledTableScroll(new String[]{"Unit ID", "Blood Group", "Screening Status"}, rows));
@@ -1009,14 +1074,23 @@ public class DashboardFrame extends JFrame {
     }
 
     private void expiry() {
+        if (!(user instanceof BloodBank)) {
+            error("Access denied: Blood Bank privileges required.");
+            return;
+        }
+        List<BloodUnit> owned = bank.getByBankEmail(user.getEmail());
         JPanel p = vertical();
-        p.add(label("Blood Unit Expiry Tracking", 15, NAVY, true));
+        p.add(label("Blood Unit Expiry Tracking (" + owned.size() + ")", 15, NAVY, true));
         p.add(Box.createVerticalStrut(8));
-        p.add(styledTableScroll(unitColumns(), unitRows(bank.getAll())));
+        p.add(styledTableScroll(unitColumns(), unitRows(owned)));
         page("Expiry Tracking", p);
     }
 
     private void adminUsers() {
+        if (!(user instanceof Admin)) {
+            error("Access denied: Admin privileges required.");
+            return;
+        }
         List<User> all = AppContext.USERS.getAll();
         List<Object[]> rows = new ArrayList<>();
         for (User u : all) {
@@ -1055,6 +1129,10 @@ public class DashboardFrame extends JFrame {
     }
 
     private void adminVerifyUser(String prefillEmail) {
+        if (!(user instanceof Admin)) {
+            error("Access denied: Admin privileges required.");
+            return;
+        }
         JTextField emailField = field(prefillEmail);
         JPanel form = formPanel();
         addFormRow(form, formGbc(), 0, "User Email to Verify", emailField);
@@ -1079,6 +1157,10 @@ public class DashboardFrame extends JFrame {
     }
 
     private void adminAddRestriction(String prefillEmail) {
+        if (!(user instanceof Admin)) {
+            error("Access denied: Admin privileges required.");
+            return;
+        }
         JTextField em = field(prefillEmail);
         JTextField reason = field("");
         JCheckBox perm = new JCheckBox("Permanent medical restriction");

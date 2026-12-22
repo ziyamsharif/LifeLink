@@ -9,12 +9,17 @@ public class BloodUnit {
     private String collectionDate;
     private String expiryDate;
     private boolean screened;
+    private String bankEmail = "";
 
     public BloodUnit(String unitId, String bloodGroup, String expiryDate, boolean screened) {
-        this(unitId, bloodGroup, LocalDate.now().toString(), expiryDate, screened);
+        this(unitId, bloodGroup, LocalDate.now().toString(), expiryDate, screened, "");
     }
 
     public BloodUnit(String unitId, String bloodGroup, String collectionDate, String expiryDate, boolean screened) {
+        this(unitId, bloodGroup, collectionDate, expiryDate, screened, "");
+    }
+
+    public BloodUnit(String unitId, String bloodGroup, String collectionDate, String expiryDate, boolean screened, String bankEmail) {
         this.unitId = unitId;
         this.bloodGroupEnum = BloodGroup.fromLabel(bloodGroup);
         this.collectionDate = (collectionDate == null || collectionDate.isBlank())
@@ -22,6 +27,7 @@ public class BloodUnit {
                 : collectionDate;
         this.expiryDate = expiryDate;
         this.screened = screened;
+        this.bankEmail = bankEmail != null ? bankEmail.trim() : "";
     }
 
     public String getBloodGroup() {
@@ -50,6 +56,14 @@ public class BloodUnit {
 
     public void setScreened(boolean screened) {
         this.screened = screened;
+    }
+
+    public String getBankEmail() {
+        return bankEmail;
+    }
+
+    public void setBankEmail(String bankEmail) {
+        this.bankEmail = bankEmail != null ? bankEmail.trim() : "";
     }
 
     public boolean isExpired() {

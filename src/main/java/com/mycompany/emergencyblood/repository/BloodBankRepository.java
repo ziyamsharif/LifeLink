@@ -14,10 +14,10 @@ public class BloodBankRepository {
             units.addAll(loaded);
             return;
         }
-        units.add(new BloodUnit("U001", "O+", "2026-12-10", "2027-01-15", true));
-        units.add(new BloodUnit("U002", "A+", "2026-12-15", "2027-02-10", true));
-        units.add(new BloodUnit("U003", "B+", "2026-12-18", "2027-03-01", false));
-        units.add(new BloodUnit("U004", "O-", "2023-11-20", "2024-01-01", true));
+        units.add(new BloodUnit("U001", "O+", "2026-12-10", "2027-01-15", true, "bank@demo.com"));
+        units.add(new BloodUnit("U002", "A+", "2026-12-15", "2027-02-10", true, "bank@demo.com"));
+        units.add(new BloodUnit("U003", "B+", "2026-12-18", "2027-03-01", false, "bank@demo.com"));
+        units.add(new BloodUnit("U004", "O-", "2023-11-20", "2024-01-01", true, "bank@demo.com"));
     }
 
     public void add(BloodUnit u) {
@@ -27,6 +27,19 @@ public class BloodBankRepository {
 
     public List<BloodUnit> getAll() {
         return units;
+    }
+
+    public List<BloodUnit> getByBankEmail(String bankEmail) {
+        List<BloodUnit> owned = new ArrayList<>();
+        if (bankEmail == null || bankEmail.isBlank()) {
+            return owned;
+        }
+        for (BloodUnit u : units) {
+            if (u.getBankEmail() != null && u.getBankEmail().equalsIgnoreCase(bankEmail.trim())) {
+                owned.add(u);
+            }
+        }
+        return owned;
     }
 
     public List<BloodUnit> getAvailableUnits() {

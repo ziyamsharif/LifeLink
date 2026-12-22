@@ -100,8 +100,14 @@ public class Database {
                         "blood_group VARCHAR(20), " +
                         "col_date VARCHAR(50), " +
                         "exp_date VARCHAR(50), " +
-                        "screened BOOLEAN)"
+                        "screened BOOLEAN, " +
+                        "bank_email VARCHAR(255))"
                 );
+            } else {
+                try {
+                    s.executeUpdate("ALTER TABLE blood_units ADD COLUMN bank_email VARCHAR(255)");
+                } catch (SQLException ignored) {
+                }
             }
 
             if (!tableExists(c, "donations")) {
@@ -195,10 +201,10 @@ public class Database {
         }
 
         if (countRows(s, "blood_units") == 0) {
-            saveBloodUnit(c, new BloodUnit("U001", "O+", "2026-12-10", "2027-01-15", true));
-            saveBloodUnit(c, new BloodUnit("U002", "A+", "2026-12-15", "2027-02-10", true));
-            saveBloodUnit(c, new BloodUnit("U003", "B+", "2026-12-18", "2027-03-01", false));
-            saveBloodUnit(c, new BloodUnit("U004", "O-", "2023-11-20", "2024-01-01", true));
+            saveBloodUnit(c, new BloodUnit("U001", "O+", "2026-12-10", "2027-01-15", true, "bank@demo.com"));
+            saveBloodUnit(c, new BloodUnit("U002", "A+", "2026-12-15", "2027-02-10", true, "bank@demo.com"));
+            saveBloodUnit(c, new BloodUnit("U003", "B+", "2026-12-18", "2027-03-01", false, "bank@demo.com"));
+            saveBloodUnit(c, new BloodUnit("U004", "O-", "2023-11-20", "2024-01-01", true, "bank@demo.com"));
         }
     }
 
@@ -501,24 +507,26 @@ public class Database {
     }
 
     private static void saveBloodUnit(Connection c, BloodUnit u) throws SQLException {
-        String updateSql = "UPDATE blood_units SET blood_group=?, col_date=?, exp_date=?, screened=? WHERE unit_id=?";
+        String updateSql = "UPDATE blood_units SET blood_group=?, col_date=?, exp_date=?, screened=?, bank_email=? WHERE unit_id=?";
         int updated;
         try (PreparedStatement p = c.prepareStatement(updateSql)) {
             p.setString(1, u.getBloodGroup());
             p.setString(2, u.getCollectionDate());
             p.setString(3, u.getExpiryDate());
             p.setBoolean(4, u.isScreened());
-            p.setString(5, u.getUnitId());
+            p.setString(5, u.getBankEmail());
+            p.setString(6, u.getUnitId());
             updated = p.executeUpdate();
         }
         if (updated == 0) {
-            String insertSql = "INSERT INTO blood_units (unit_id, blood_group, col_date, exp_date, screened) VALUES (?,?,?,?,?)";
+            String insertSql = "INSERT INTO blood_units (unit_id, blood_group, col_date, exp_date, screened, bank_email) VALUES (?,?,?,?,?,?)";
             try (PreparedStatement p = c.prepareStatement(insertSql)) {
                 p.setString(1, u.getUnitId());
                 p.setString(2, u.getBloodGroup());
                 p.setString(3, u.getCollectionDate());
                 p.setString(4, u.getExpiryDate());
                 p.setBoolean(5, u.isScreened());
+                p.setString(6, u.getBankEmail());
                 p.executeUpdate();
             }
         }
@@ -526,7 +534,7 @@ public class Database {
 
     public static List<BloodUnit> getBloodUnits() {
         List<BloodUnit> list = new ArrayList<>();
-        String sql = "SELECT unit_id, blood_group, col_date, exp_date, screened FROM blood_units ORDER BY unit_id";
+        String sql = "SELECT unit_id, blood_group, col_date, exp_date, screened, bank_email FROM blood_units ORDER BY unit_id";
         try (Connection c = connect();
              Statement s = c.createStatement();
              ResultSet rs = s.executeQuery(sql)) {
@@ -536,7 +544,8 @@ public class Database {
                         rs.getString("blood_group"),
                         rs.getString("col_date"),
                         rs.getString("exp_date"),
-                        rs.getBoolean("screened")
+                        rs.getBoolean("screened"),
+                        rs.getString("bank_email")
                 ));
             }
         } catch (SQLException e) {
